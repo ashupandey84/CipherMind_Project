@@ -1,0 +1,90 @@
+{
+  "model_version": "phiusiil-url-structural-calibrated-v2",
+  "dataset_name": "PhiUSIIL Phishing URL (Website)",
+  "dataset_source": "https://archive.ics.uci.edu/dataset/967/phiusiil+phishing+url+dataset",
+  "dataset_doi": "https://doi.org/10.1016/j.cose.2023.103545",
+  "dataset_license": "CC BY 4.0",
+  "dataset_label_mapping": {
+    "source_1": "legitimate",
+    "source_0": "phishing",
+    "internal_0": "legitimate",
+    "internal_1": "phishing"
+  },
+  "trained_on": "URL text and derived URL/hostname lexical features only; webpage-derived dataset columns are excluded",
+  "rows_in_source_file": 235795,
+  "rows_used": 235350,
+  "registered_domains_by_split": {
+    "train": 114078,
+    "calibration": 17551,
+    "threshold_validation": 17551,
+    "test": 26327
+  },
+  "split_rows": {
+    "train": 147899,
+    "calibration": 33014,
+    "threshold_validation": 20773,
+    "test": 33664
+  },
+  "split_method": "Registered-domain grouped, stratified train/calibration/threshold-validation/test split; no registered domain crosses a split",
+  "decision_thresholds": {
+    "safe_max_phishing_probability": 0.35,
+    "suspicious_min_phishing_probability": 0.45,
+    "minimum_safe_confidence": 0.8,
+    "threshold_validation_target": "<=2% phishing false negatives in low-risk region and >=95% precision for Suspicious region, subject to domain-held-out sample counts"
+  },
+  "threshold_validation_metrics": {
+    "safe_region_count": 13554,
+    "safe_region_phishing_rate": 0.0063,
+    "phishing_miss_rate_in_safe_region": 0.0118,
+    "suspicious_region_count": 7215,
+    "suspicious_region_precision": 0.9988
+  },
+  "test_metrics": {
+    "accuracy_at_0_5": 0.9958,
+    "precision_at_0_5": 0.9985,
+    "recall_at_0_5": 0.9909,
+    "f1_at_0_5": 0.9947,
+    "roc_auc": 0.9984,
+    "average_precision": 0.9986,
+    "brier_score": 0.0038,
+    "confusion_matrix_labels_legitimate_phishing": [
+      [
+        20068,
+        20
+      ],
+      [
+        123,
+        13453
+      ]
+    ],
+    "decision_state_confusion_matrix_rows_legitimate_phishing_columns_safe_needs_verification_suspicious": [
+      [
+        19988,
+        77,
+        23
+      ],
+      [
+        108,
+        14,
+        13454
+      ]
+    ],
+    "safe_region_phishing_rate": 0.0054,
+    "suspicious_region_precision": 0.9983,
+    "decision_state_distribution": {
+      "Safe": {
+        "count": 20096,
+        "fraction": 0.597
+      },
+      "Suspicious": {
+        "count": 13477,
+        "fraction": 0.4003
+      },
+      "Needs Further Verification": {
+        "count": 91,
+        "fraction": 0.0027
+      }
+    }
+  },
+  "warning": "Test results are dataset-specific and are not a real-world guarantee. The training corpus was published in 2024 and cannot represent all current URLs."
+}
