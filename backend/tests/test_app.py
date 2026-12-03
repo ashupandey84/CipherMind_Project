@@ -4,12 +4,14 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ["ACTIVITY_FILE"] = os.path.join(tempfile.gettempdir(), "cipher_mind_test_activity.json")
 # Keep integration tests isolated from a developer's configured MongoDB.
 os.environ["MONGO_URI"] = ""
 from app import app
 import app as app_module
+import ai_service
 
 class CipherMindApiTests(unittest.TestCase):
     def setUp(self):
@@ -61,10 +63,71 @@ class CipherMindApiTests(unittest.TestCase):
         self.assertIn(without_scheme.json["label"], allowed_states)
 
     def test_url_malformed_inputs_are_rejected(self):
-        for url in ("http://[bad-host]", "https://example.com:bad", "ftp://example.com", "https://exa mple.com"):
+        for url in ("http://[bad-host]", "https://example.com:bad", "ftp://example.com", "https://exa mple.com", "https://example.com/%ZZ", "https://example.com/%A"):
             with self.subTest(url=url):
                 response = self.client.post("/api/scan/url", json={"url": url})
                 self.assertEqual(response.status_code, 400)
+
+    def test_url_scan_handles_non_object_and_malformed_requests(self):
+        for payload in ([], "not a JSON object", 42, {"url": ""}, {"url": None}, {"url": "x" * 2049}):
+            with self.subTest(payload=str(payload)[:40]):
+                response = self.client.post("/api/scan/url", json=payload)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("error", response.json)
+        malformed_json = self.client.post("/api/scan/url", data="{bad json", content_type="application/json")
+        self.assertEqual(malformed_json.status_code, 400)
+        self.assertIn("error", malformed_json.json)
+
+    def test_url_scan_varied_urls_are_independent_and_match_frontend_contract(self):
+        urls = (
+            "https://www.google.com",
+            "https://wikipedia.org",
+            "https://cloudflare.com",
+            "http://192.0.2.1/login",
+            "https://secure-login-update.example.com/a/very/long/path?verify=1",
+            "https://xn--pple-43d.com/%E0%A4%A8?x=%20",
+        )
+        results = []
+        for url in urls:
+            with self.subTest(url=url):
+                response = self.client.post("/api/scan/url", json={"url": url})
+                self.assertEqual(response.status_code, 200)
+                result = response.json
+                self.assertEqual(result["submitted_url"], url)
+                self.assertIn(result["label"], {"Safe", "Suspicious", "Needs Further Verification"})
+                self.assertIn("risk", result)
+                self.assertIn("confidence", result)
+                self.assertIsInstance(result["features"], dict)
+                self.assertIsInstance(result["indicators"], list)
+                self.assertIn("timestamp", result)
+                self.assertIn("warning", result)
+                # These fields are read by the existing ScanResult component.
+                self.assertIn("prediction", result)
+                results.append(result)
+        self.assertEqual(results[0]["features"]["uses_ip_address"], 0)
+        self.assertEqual(results[3]["features"]["uses_ip_address"], 1)
+        self.assertEqual(results[5]["features"]["has_punycode"], 1)
+        self.assertGreater(results[5]["features"]["percent_count"], 0)
+        repeated = self.client.post("/api/scan/url", json={"url": urls[0]}).json
+        self.assertEqual(repeated["risk"], results[0]["risk"])
+        self.assertEqual(repeated["label"], results[0]["label"])
+        self.assertNotEqual(results[0]["features"], results[3]["features"])
+
+    def test_reserved_nonexistent_domain_is_not_claimed_malicious_or_safe(self):
+        # .invalid is reserved for documentation/testing; no DNS or URL fetch is performed.
+        response = self.client.post("/api/scan/url", json={"url": "https://random-name-987.invalid/path"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["label"], "Needs Further Verification")
+        self.assertIsNone(response.json["risk"])
+        self.assertIsNone(response.json["confidence"])
+        self.assertIsNone(response.json["prediction"])
+        self.assertTrue(any("no recognized public suffix" in item for item in response.json["indicators"]))
+
+    def test_url_model_unavailable_returns_service_unavailable(self):
+        with patch.object(ai_service, "_load_model", side_effect=RuntimeError("model unavailable")):
+            response = self.client.post("/api/scan/url", json={"url": "https://example.com"})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("error", response.json)
 
     def test_message_validation_and_scan(self):
         self.assertEqual(self.client.post("/api/scan/message", json={"message": "  "}).status_code, 400)

@@ -31,6 +31,8 @@ def _parse_candidate(value):
     original = value.strip()
     if any(ord(char) < 32 or char.isspace() for char in original):
         raise ValueError("The URL contains whitespace or control characters.")
+    if re.search(r"%(?![0-9A-Fa-f]{2})", original):
+        raise ValueError("The URL contains an invalid percent-encoding escape.")
     candidate = original if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", original) else "https://" + original
     try:
         parsed = urlsplit(candidate)

@@ -128,6 +128,8 @@ def activity():
 @app.post("/api/scan/url")
 def url_scan():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error="Request body must be a JSON object containing a URL."), 400
     url = data.get("url")
     if not isinstance(url, str) or not url.strip() or len(url) > 2048:
         return jsonify(error="Provide a URL up to 2048 characters."), 400
