@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import { http, request } from './api.js';
 import {
   Activity, ArrowLeft, ArrowRight, ArrowUpRight,
   BarChart3, CalendarDays, Check, CheckCircle2, ChevronDown, CircleAlert, Copy, Cpu, Database, Download,
@@ -8,8 +8,6 @@ import {
   History, RefreshCw, ScanLine, ScanSearch, Search, Server, Shield, ShieldAlert, ShieldCheck, X,
 } from 'lucide-react';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-const http = axios.create({ baseURL: API, timeout: 30000, headers: { 'Content-Type': 'application/json' } });
 const ROUTES = [
   { id: 'overview', label: 'Overview', path: '/dashboard', icon: LayoutDashboard },
   { id: 'url', label: 'URL scanner', path: '/dashboard/url-scanner', icon: Link2 },
@@ -19,17 +17,6 @@ const ROUTES = [
   { id: 'history', label: 'Scan history', path: '/dashboard/history', icon: History },
   { id: 'analytics', label: 'Analytics', path: '/dashboard/analytics', icon: BarChart3 },
 ];
-
-async function request(path, body) {
-  try {
-    const response = await http.post(path, body);
-    return response.data;
-  } catch (error) {
-    if (error.response) throw new Error(error.response.data?.error || 'The request could not be completed.');
-    if (error.code === 'ECONNABORTED') throw new Error('CipherMind API request timed out. Please try again.');
-    throw new Error('CipherMind API is offline. Start the Flask backend and try again.');
-  }
-}
 
 function routeFromPath(path) {
   if (path === '/' || path === '') return 'home';

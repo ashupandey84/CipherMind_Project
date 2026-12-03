@@ -14,7 +14,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from ai_service import scan_url, scan_message, model_status
+from ai_service import scan_url, scan_message, model_status, normalize_url
 from crypto_service import encrypt_message, decrypt_message
 
 load_dotenv()
@@ -134,11 +134,12 @@ def url_scan():
     if not isinstance(url, str) or not url.strip() or len(url) > 2048:
         return jsonify(error="Provide a URL up to 2048 characters."), 400
     try:
+        normalize_url(url)
         result = scan_url(url)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    except RuntimeError as exc:
-        return jsonify(error=str(exc)), 503
+    except RuntimeError:
+        return jsonify(error="URL analysis service is unavailable."), 503
     # Keep history useful without persisting paths, query parameters, or
     # embedded credentials that may contain reset/session tokens.
     try:

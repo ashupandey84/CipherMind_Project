@@ -44,11 +44,10 @@ class CipherMindApiTests(unittest.TestCase):
         self.assertIn(legitimate.json["label"], {"Safe", "Needs Further Verification"})
         self.assertIn(legitimate.json["label"], allowed_states)
 
-        # An incomplete hostname cannot be called safe or sent through the URL model.
+        # Bare words are malformed public URLs and must not reach the model.
         unknown = self.client.post("/api/scan/url", json={"url": "1xxbet"})
-        self.assertEqual(unknown.status_code, 200)
-        self.assertEqual(unknown.json["label"], "Needs Further Verification")
-        self.assertIsNone(unknown.json["confidence"])
+        self.assertEqual(unknown.status_code, 400)
+        self.assertIn("fully qualified hostname", unknown.json["error"])
 
         suspicious = self.client.post("/api/scan/url", json={
             "url": "http://secure-login-update-account-check.example.com/verify?account=123456789"
@@ -61,6 +60,27 @@ class CipherMindApiTests(unittest.TestCase):
         without_scheme = self.client.post("/api/scan/url", json={"url": "example.com/login"})
         self.assertEqual(without_scheme.status_code, 200)
         self.assertIn(without_scheme.json["label"], allowed_states)
+
+    def test_single_label_url_is_rejected_before_analysis(self):
+        with patch.object(app_module, "scan_url") as scan:
+            response = self.client.post("/api/scan/url", json={"url": "not-a-url"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("fully qualified hostname", response.json["error"])
+        scan.assert_not_called()
+
+    def test_unexpected_url_processing_exception_is_sanitized(self):
+        with patch.object(app_module, "scan_url", side_effect=RuntimeError("private model path /secret/model.joblib")):
+            response = self.client.post("/api/scan/url", json={"url": "https://example.com"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json, {"error": "URL analysis service is unavailable."})
+        self.assertNotIn("/secret/model.joblib", response.get_data(as_text=True))
+
+    def test_unexpected_internal_error_is_sanitized(self):
+        with patch.object(app_module, "scan_url", side_effect=Exception("private model path /secret/model.joblib")):
+            response = self.client.post("/api/scan/url", json={"url": "https://example.com"})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json, {"error": "The request could not be completed."})
+        self.assertNotIn("/secret/model.joblib", response.get_data(as_text=True))
 
     def test_url_malformed_inputs_are_rejected(self):
         for url in ("http://[bad-host]", "https://example.com:bad", "ftp://example.com", "https://exa mple.com", "https://example.com/%ZZ", "https://example.com/%A"):
@@ -108,10 +128,35 @@ class CipherMindApiTests(unittest.TestCase):
         self.assertEqual(results[3]["features"]["uses_ip_address"], 1)
         self.assertEqual(results[5]["features"]["has_punycode"], 1)
         self.assertGreater(results[5]["features"]["percent_count"], 0)
+        self.assertTrue(all(result["label"] == "Safe" for result in results[:3]))
+        self.assertEqual(results[3]["label"], "Suspicious")
         repeated = self.client.post("/api/scan/url", json={"url": urls[0]}).json
         self.assertEqual(repeated["risk"], results[0]["risk"])
         self.assertEqual(repeated["label"], results[0]["label"])
         self.assertNotEqual(results[0]["features"], results[3]["features"])
+
+    def test_url_features_normalization_and_model_probability_are_consistent(self):
+        response = self.client.post("/api/scan/url", json={"url": "HTTPS://WWW.Google.com/login?next=%2Fhome"})
+        self.assertEqual(response.status_code, 200)
+        result = response.json
+        self.assertEqual(result["normalized_url"], "https://www.google.com/login?next=%2Fhome")
+        self.assertEqual(result["features"]["scheme_is_https"], 1)
+        self.assertEqual(result["features"]["keyword_count"], 1)
+
+        model = ai_service._load_model(str(ai_service.URL_MODEL))
+        probabilities = model.predict_proba([result["normalized_url"]])[0]
+        classes = list(model.classes_)
+        expected_risk = float(probabilities[classes.index(1)])
+        expected_confidence = max(expected_risk, 1.0 - expected_risk)
+        self.assertAlmostEqual(result["risk"], round(expected_risk * 100, 1))
+        self.assertAlmostEqual(result["confidence"], round(expected_confidence * 100, 1))
+        self.assertEqual(result["model_prediction"], "Phishing" if expected_risk >= 0.5 else "Legitimate")
+        self.assertTrue(ai_service.model_status()["url"])
+        self.assertTrue(ai_service.URL_MODEL.is_file())
+        vectorizer = model.estimator.estimator.named_steps["features"].named_steps["vectorizer"]
+        partial_features = vectorizer.transform([{"url_length": 10}])
+        self.assertEqual(partial_features.shape[0], 1)
+        self.assertEqual(partial_features.nnz, 1)
 
     def test_reserved_nonexistent_domain_is_not_claimed_malicious_or_safe(self):
         # .invalid is reserved for documentation/testing; no DNS or URL fetch is performed.

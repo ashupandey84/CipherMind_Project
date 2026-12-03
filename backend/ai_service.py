@@ -61,8 +61,11 @@ def _parse_candidate(value):
             raise ValueError("The hostname contains an invalid DNS label.")
     host_has_public_suffix = is_ip or ascii_host == "localhost" or bool(_PUBLIC_SUFFIX(ascii_host).suffix)
     # A single-label hostname (for example, a brand typed without its TLD) is
-    # ambiguous, not a legitimate/safe Internet hostname. It gets no ML score.
+    # not a valid public URL hostname. Keep localhost available for local tools,
+    # but reject other bare labels before they reach feature extraction/modeling.
     if not host_has_public_suffix:
+        if "." not in ascii_host:
+            raise ValueError("Enter a URL with a fully qualified hostname.")
         return original, candidate, parsed, ascii_host, port, is_ip, False
     display_host = f"[{ascii_host}]" if address and address.version == 6 else ascii_host
     userinfo = ""
